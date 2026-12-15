@@ -1,5 +1,5 @@
 from uuid import uuid4
-
+import json
 from fastapi import APIRouter, UploadFile, File, HTTPException
 import pandas as pd
 
@@ -34,7 +34,7 @@ async def upload_csv(file: UploadFile = File(...)):
         "total_rows": len(df),
         "total_columns": len(df.columns),
         "columns": df.columns.tolist(),
-        "preview": df.head(10).where(pd.notna(df.head(10)), None).to_dict(orient="records")
+        "preview": json.loads(df.head(10).to_json(orient="records"))
     }
     uploaded_datasets[dataset_id] = result
     return result
