@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.endpoints import datasets
+from pydantic import BaseModel
 
 
 app = FastAPI(
@@ -34,3 +35,17 @@ def health():
     return {
         "status": "healthy"
     }
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+@app.post("/login")
+async def login(user : LoginRequest):
+    print("Username : ", user.username)
+
+    return {
+        "message" : "Login successful!",
+        "username" : user.username
+    }
+
