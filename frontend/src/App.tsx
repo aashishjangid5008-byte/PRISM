@@ -7,7 +7,6 @@ function App() {
 
   return (
     <>
-      <h1>PRISM</h1>
       <Login></Login>
     </>
   );
