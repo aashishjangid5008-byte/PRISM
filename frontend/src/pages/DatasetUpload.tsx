@@ -11,7 +11,7 @@ export default function DatasetUpload() {
   // 1. Upload CSV file
   const handleUpload = async () => {
     if (!file) {
-      setError("Please select a CSV file first.");
+      setError("Please select a file first.");
       return;
     }
 
@@ -64,19 +64,21 @@ export default function DatasetUpload() {
 
       {/* 2. SELECT FILE OPTION */}
       <div className="border p-4 rounded-lg space-y-4">
+        <div className="bg-gray-300 p-1 text-black rounded">
         <input
           type="file"
-          accept=".csv"
+          accept=".csv,.xlsx,.xls,.json"
           onChange={(e) => setFile(e.target.files?.[0] || null)}
           className="block"
         />
+        </div>
 
         <button
           onClick={handleUpload}
           disabled={loading}
           className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 disabled:opacity-50"
         >
-          {loading ? "Uploading..." : "Upload CSV"}
+          {loading ? "Uploading..." : "Upload File"}
         </button>
 
         {error && <p className="text-red-600 text-sm">{error}</p>}
@@ -91,7 +93,19 @@ export default function DatasetUpload() {
               <p className="text-sm text-gray-600">
                 Rows: {data.total_rows} | Columns: {data.total_columns}
               </p>
+              <p className="text-sm text-gray-600">
+              File Type: {data.file_type.toUpperCase()}
+              </p>
+              <p className="text-sm text-gray-600">
+                <b>Schema:{" "}</b>
+                {data.schema.map((column: any) => (
+                  <span key={column.column_name} className="mr-2">
+                    {column.column_name}:({column.data_type}) ||
+                  </span>
+                ))}
+              </p>
             </div>
+          
 
             {/* DELETE BUTTON */}
             <button
