@@ -12,6 +12,11 @@ function App() {
   const [count, setCount] = useState(0)
 
   return (
+<<<<<<< HEAD
+    <>
+      <Login></Login>
+    </>
+=======
     <BrowserRouter>
     <div className="bg-gray-200 p-6 max-w-4xl mx-auto space-y-6">
     <header className="bg-white p-4 rounded-lg shadow">
@@ -39,6 +44,7 @@ function App() {
       </Routes>
     </div>
     </BrowserRouter>
+>>>>>>> c6b34865fd311a5d3777c765525b953794a00060
   );
 }
 

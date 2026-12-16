@@ -1,7 +1,8 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.endpoints import datasets
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr
+from app.database import get_supabase_client
 
 
 app = FastAPI(
@@ -37,15 +38,51 @@ def health():
     }
 
 class LoginRequest(BaseModel):
-    username: str
+    email: EmailStr
     password: str
 
+
 @app.post("/login")
-async def login(user : LoginRequest):
-    print("Username : ", user.username)
+async def login(user: LoginRequest):
 
-    return {
-        "message" : "Login successful!",
-        "username" : user.username
-    }
+    try:
+        # Create Supabase client
+        supabase = get_supabase_client()
 
+        # Verify email and password with Supabase
+        response = supabase.auth.sign_in_with_password({
+            "email": str(user.email),
+            "password": user.password
+        })
+
+        # Check authentication result
+        if not response.user or not response.session:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid email or password"
+            )
+
+        return {
+            "message": "Login successful!",
+            "user": {
+                "id": response.user.id,
+                "email": response.user.email
+            }
+        }
+
+    except HTTPException:
+        raise
+
+    except RuntimeError as error:
+        print("Configuration error:", error)
+        raise HTTPException(
+            status_code=500,
+            detail="Supabase is not configured correctly"
+        )
+
+    except Exception as error:
+        print("Supabase authentication error:", error)
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password"
+        )
