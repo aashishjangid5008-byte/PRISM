@@ -1,11 +1,14 @@
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from "react-router-dom";
 import { useState } from "react";
+
 import Login from "./pages/auth/Login.tsx"
 import DatasetUpload from "./pages/DatasetUpload";
+import Project from "./pages/Project";
 
 const NAV_ITEMS = [
   { name: "Login", path: "/login" },
   { name: "Dataset Upload", path: "/dataset-upload" },
+  { name: "Project", path: "/project" },
 ];
 
 function App() {
@@ -36,6 +39,7 @@ function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/dataset-upload" element={<DatasetUpload />} />
+        <Route path="/project" element={<Project />} />
       </Routes>
     </div>
     </BrowserRouter>
