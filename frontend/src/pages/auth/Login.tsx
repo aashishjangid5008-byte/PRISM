@@ -1,5 +1,6 @@
 
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 const API_URL = "http://127.0.0.1:8000/login";
 
@@ -17,6 +18,8 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [success, setSuccess] = useState(false);
+
+  const navigate = useNavigate();
 
   // Validate email
   const validateEmail = (value: string) => {
@@ -74,6 +77,7 @@ export default function Login() {
       if (response.ok) {
         setSuccess(true);
         setMessage(data.message || "Login successful!");
+        navigate("/home");
       } else {
         setSuccess(false);
         setMessage(data.detail || "Login failed!");
