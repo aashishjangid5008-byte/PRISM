@@ -6,11 +6,21 @@ import DatasetUpload from "./DatasetUpload";
 
 function Home() {
   const [activePage, setActivePage] = useState("home");
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleNavigation = (page: string) => {
     setActivePage(page);
+    setUploadNotice("");
+    setMobileMenuOpen(false);
+  };
+
+  const handleOpenUploadForProject = (projectId: string, notice = "") => {
+    setSelectedProjectId(projectId);
+    setUploadNotice(notice);
+    setActivePage("upload");
     setMobileMenuOpen(false);
   };
 
@@ -169,9 +179,17 @@ function Home() {
             </div>
           )}
 
-          {activePage === "project" && <Project />}
+          {activePage === "project" && (
+            <Project onUploadProject={handleOpenUploadForProject} />
+          )}
 
-          {activePage === "upload" && <DatasetUpload />}
+          {activePage === "upload" && (
+            <DatasetUpload
+              selectedProjectId={selectedProjectId}
+              notice={uploadNotice}
+              onGoToProjects={() => handleNavigation("project")}
+            />
+          )}
 
         </main>
 

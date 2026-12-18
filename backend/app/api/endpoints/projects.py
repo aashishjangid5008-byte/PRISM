@@ -1,67 +1,41 @@
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, HTTPException, status, Depends
 from pydantic import BaseModel, Field
-from app.database import get_supabase_client
+from app.core.database import get_supabase_client
+
+from app.core.auth import get_current_user
 
 router = APIRouter()
 
-
 class ProjectCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=120, examples=["Student Analytics"])
-    description: str | None = Field(default=None, max_length=500)
-    owner_id: str | None = Field(
+    name: str = Field(
+        ...,
+        min_length=1,
+        max_length=120,
+        examples=["Student Analytics"]
+    )
+
+    description: str | None = Field(
         default=None,
-        description="Optional during local testing; automatically resolved from Bearer token or test user if omitted."
+        max_length=500
     )
-
-
-def resolve_owner_id(supabase, authorization: str | None, fallback_owner_id: str | None = None) -> str:
-    """Resolve the user UUID from JWT header, explicit body field, or first Auth user (MVP fallback)."""
-    # 1. Production / logged-in path: verify Supabase JWT from Authorization header
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization.removeprefix("Bearer ").strip()
-        try:
-            user_res = supabase.auth.get_user(token)
-            if user_res and user_res.user:
-                return str(user_res.user.id)
-        except Exception:
-            raise HTTPException(status_code=401, detail="Invalid or expired access token")
-
-    # 2. Explicit owner_id passed in request body (for Swagger testing)
-    if fallback_owner_id:
-        return fallback_owner_id
-
-    # 3. Local dev fallback: grab the first user from Supabase Auth
-    try:
-        users_res = supabase.auth.admin.list_users()
-        users = users_res if isinstance(users_res, list) else getattr(users_res, "users", [])
-        if users:
-            return str(users[0].id)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Could not look up Auth users: {str(e)}")
-
-    raise HTTPException(
-        status_code=400,
-        detail="No user found. Create a user in Supabase Authentication -> Users first or pass owner_id."
-    )
-
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
 def create_project(
     payload: ProjectCreate,
-    authorization: str | None = Header(default=None)
+    current_user: dict = Depends(get_current_user),
 ):
     """Create a new PRYSM project workspace."""
     clean_name = payload.name.strip()
     if not clean_name:
         raise HTTPException(status_code=400, detail="Project name cannot be blank")
 
+    clean_description = (payload.description or "").strip() or None
     supabase = get_supabase_client()
-    owner_id = resolve_owner_id(supabase, authorization, payload.owner_id)
 
     record = {
-        "owner_id": owner_id,
+        "owner_id": current_user["id"],
         "name": clean_name,
-        "description": payload.description.strip() if payload.description else None,
+        "description": clean_description,
     }
 
     try:
@@ -76,10 +50,10 @@ def create_project(
 
 
 @router.get("/")
-def list_projects(authorization: str | None = Header(default=None)):
+def list_projects(current_user: dict = Depends(get_current_user)):
     """List all projects belonging to the current user."""
     supabase = get_supabase_client()
-    owner_id = resolve_owner_id(supabase, authorization)
+    owner_id = current_user["id"]
 
     res = (
         supabase.table("projects")
@@ -92,10 +66,10 @@ def list_projects(authorization: str | None = Header(default=None)):
 
 
 @router.get("/{project_id}")
-def get_project(project_id: str, authorization: str | None = Header(default=None)):
+def get_project(project_id: str, current_user: dict = Depends(get_current_user)):
     """Fetch a single project by ID."""
     supabase = get_supabase_client()
-    owner_id = resolve_owner_id(supabase, authorization)
+    owner_id = current_user["id"]
 
     res = (
         supabase.table("projects")
@@ -109,12 +83,50 @@ def get_project(project_id: str, authorization: str | None = Header(default=None
 
     return res.data[0]
 
+@router.put("/{project_id}")
+def update_project(
+    project_id: str,
+    payload: ProjectCreate,
+    current_user: dict = Depends(get_current_user),
+):
+    """Update a project's name and/or description."""
+    clean_name = payload.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Project name cannot be blank")
+
+    clean_description = (payload.description or "").strip() or None
+    supabase = get_supabase_client()
+    owner_id = current_user["id"]
+
+    # Check if the project exists and belongs to the user
+    existing = (
+        supabase.table("projects")
+        .select("id")
+        .eq("id", project_id)
+        .eq("owner_id", owner_id)
+        .execute()
+    )
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Update the project
+    try:
+        res = (
+            supabase.table("projects")
+            .update({"name": clean_name, "description": clean_description})
+            .eq("id", project_id)
+            .execute()
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to update project: {str(e)}")
+
+    return res.data[0]
 
 @router.delete("/{project_id}")
-def delete_project(project_id: str, authorization: str | None = Header(default=None)):
+def delete_project(project_id: str, current_user: dict = Depends(get_current_user)):
     """Delete a project (cascades to its datasets and dashboards in PostgreSQL)."""
     supabase = get_supabase_client()
-    owner_id = resolve_owner_id(supabase, authorization)
+    owner_id = current_user["id"]
 
     existing = (
         supabase.table("projects")

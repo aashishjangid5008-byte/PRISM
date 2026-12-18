@@ -4,10 +4,11 @@ from uuid import uuid4
 import json
 import os
 
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 import pandas as pd
 
-from app.database import get_supabase_client
+from app.core.database import get_supabase_client
+from app.core.auth import get_current_user
 
 router = APIRouter()
 
@@ -68,35 +69,43 @@ def dataframe_to_parquet_bytes(df: pd.DataFrame) -> bytes:
     parquet_df.to_parquet(buf, index=False)
     return buf.getvalue()
 
-def resolve_project_id(supabase, provided_project_id: str | None, authorization: str) -> str:
+def resolve_project_id(supabase, provided_project_id: str | None, current_user: dict) -> str:
+    owner_id = current_user["id"]
+
     if provided_project_id:
-        proj = supabase.table("projects").select("id").eq("id", provided_project_id).execute()
+        proj = (
+            supabase.table("projects")
+            .select("id")
+            .eq("id", provided_project_id)
+            .eq("owner_id", owner_id)
+            .execute()
+        )
         if not proj.data:
             raise HTTPException(status_code=404, detail="Project not found")
         return provided_project_id
-    query = supabase.table("projects").select("id").order("created_at", desc=True).limit(1)
 
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization.removeprefix("Bearer ").strip()
-        try:
-            user_res = supabase.auth.get_user(token)
-            if user_res.user:
-                owner_id = user_res.user.id
-                query = query.eq("owner_id", owner_id)
-        except Exception as e:
-            raise HTTPException(status_code=401, detail="Invalid authorization token")
-        project_res = query.execute()
-        if not project_res.data:
-            raise HTTPException(status_code=404, detail="No projects found for the authenticated user")
-        return project_res.data[0]["id"]
+    project_res = (
+        supabase.table("projects")
+        .select("id")
+        .eq("owner_id", owner_id)
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    if not project_res.data:
+        raise HTTPException(status_code=404, detail="No projects found for the authenticated user")
+    return project_res.data[0]["id"]
 
-@router.post("/upload")
-async def upload_csv(file: UploadFile = File(...),project_id: str | None = Form(None), authorization: str | None = Form(None)):
+@router.post("/upload/{project_id}")
+async def upload_file(project_id: str, file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
     if not file.filename:
         raise HTTPException(
             status_code=400,
             detail="No file uploaded"
         )
+
+    supabase = get_supabase_client()
+    target_project_id = resolve_project_id(supabase, project_id, current_user)
     
     content=await file.read()
     if not content:
@@ -108,9 +117,6 @@ async def upload_csv(file: UploadFile = File(...),project_id: str | None = Form(
     df = parse_file(file.filename, content)
     if df.empty:
         raise HTTPException(status_code=400, detail="File contains no data rows")
-
-    supabase = get_supabase_client()
-    target_project_id = resolve_project_id(supabase, project_id, authorization)
     
     dataset_id = str(uuid4())
     ext = os.path.splitext(file.filename.lower())[1].lstrip(".")
@@ -131,7 +137,18 @@ async def upload_csv(file: UploadFile = File(...),project_id: str | None = Form(
             file_options={"content-type": "application/octet-stream"}
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Storage upload failed: {str(e)}")
+        # Roll back any uploaded files if storage upload fails
+        try:
+            supabase.storage.from_("raw-datasets").remove([raw_path])
+        except Exception:
+            pass
+
+        try:
+            supabase.storage.from_("processed-datasets").remove([parquet_path])
+        except Exception:
+            pass
+
+        raise HTTPException(status_code=500, detail=f"Failed to upload files to storage: {str(e)}")
 
     # 3. Insert metadata row into PostgreSQL `datasets` table
     db_record = {
@@ -147,17 +164,23 @@ async def upload_csv(file: UploadFile = File(...),project_id: str | None = Form(
 
     try:
         supabase.table("datasets").insert(db_record).execute()
+        
+        supabase.table("processing_jobs").insert({
+                "dataset_id": dataset_id,
+                "status": "completed",
+                "completed_at": datetime.now(timezone.utc).isoformat()
+            }).execute()
+        
     except Exception as e:
         # Roll back uploaded files if DB insert fails
-        supabase.storage.from_("raw-datasets").remove([raw_path])
-        supabase.storage.from_("processed-datasets").remove([parquet_path])
-        raise HTTPException(status_code=500, detail=f"Database insert failed: {str(e)}")
+        try:
+            supabase.table("datasets").delete().eq("id", dataset_id).execute()
+            supabase.storage.from_("raw-datasets").remove([raw_path])
+            supabase.storage.from_("processed-datasets").remove([parquet_path])
+        except Exception:
+            pass
 
-    supabase.table("processing_jobs").insert({
-        "dataset_id": dataset_id,
-        "status": "completed",
-        "completed_at": datetime.now(timezone.utc).isoformat()
-    }).execute()
+        raise HTTPException(status_code=500, detail=f"Database insert failed: {str(e)}")
     
     # 4. Return response matching your React preview UI
     return {
@@ -173,18 +196,62 @@ async def upload_csv(file: UploadFile = File(...),project_id: str | None = Form(
     }
 
 @router.get("/")
-def list_datasets(project_id: str | None = None):
+@router.get("/")
+def list_datasets(
+    project_id: str | None = None,
+    current_user: dict = Depends(get_current_user)
+):
     supabase = get_supabase_client()
-    query = supabase.table("datasets").select("*").order("created_at", desc=True)
+    owner_id = current_user["id"]
 
+    # If project_id is provided, verify ownership
     if project_id:
-        query = query.eq("project_id", project_id)
+        project = (
+            supabase.table("projects")
+            .select("id")
+            .eq("id", project_id)
+            .eq("owner_id", owner_id)
+            .execute()
+        )
 
-    res = query.execute()
-    return res.data
+        if not project.data:
+            raise HTTPException(
+                status_code=404,
+                detail="Project not found"
+            )
+
+        query = (
+            supabase.table("datasets")
+            .select("*")
+            .eq("project_id", project_id)
+            .order("created_at", desc=True)
+        )
+
+    else:
+        # Fetch only projects owned by the logged-in user
+        projects = (
+            supabase.table("projects")
+            .select("id")
+            .eq("owner_id", owner_id)
+            .execute()
+        )
+
+        project_ids = [p["id"] for p in projects.data]
+
+        if not project_ids:
+            return []
+
+        query = (
+            supabase.table("datasets")
+            .select("*")
+            .in_("project_id", project_ids)
+            .order("created_at", desc=True)
+        )
+
+    return query.execute().data
 
 @router.delete("/{dataset_id}")
-def clear_dataset(dataset_id: str):
+def delete_dataset(dataset_id: str, current_user: dict = Depends(get_current_user)):
     supabase = get_supabase_client()
 
     # Fetch dataset metadata to get storage paths
@@ -193,10 +260,19 @@ def clear_dataset(dataset_id: str):
         raise HTTPException(status_code=404, detail="Dataset not found")
 
     dataset = dataset_res.data[0]
-    raw_path = dataset.get("raw_storage_path")
-    parquet_path = dataset.get("parquet_storage_path")
+    proj_res = (
+        supabase.table("projects")
+        .select("id")
+        .eq("id", dataset["project_id"])
+        .eq("owner_id", current_user["id"])
+        .execute()
+    )
+    if not proj_res.data:
+        raise HTTPException(status_code=403, detail="Not authorized to delete this dataset")
 
-    # Delete files from Supabase Storage
+    raw_path = dataset["raw_storage_path"]
+    parquet_path = dataset["parquet_storage_path"]
+
     try:
         if raw_path:
             supabase.storage.from_("raw-datasets").remove([raw_path])

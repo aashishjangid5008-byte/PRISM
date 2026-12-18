@@ -1,8 +1,13 @@
 import { useState } from "react";
+import { authFetch } from "../lib/api";
 
-const API_URL = "http://localhost:8000/api/v1/datasets";
+interface DatasetUploadProps {
+  selectedProjectId: string | null;
+  notice: string;
+  onGoToProjects: () => void;
+}
 
-export default function DatasetUpload() {
+export default function DatasetUpload({ selectedProjectId, notice, onGoToProjects }: DatasetUploadProps) {
   const [file, setFile] = useState<File | null>(null);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -15,6 +20,11 @@ export default function DatasetUpload() {
       return;
     }
 
+    if (!selectedProjectId) {
+      setError("Please select a project first.");
+      return;
+    }
+
     setLoading(true);
     setError("");
 
@@ -22,7 +32,8 @@ export default function DatasetUpload() {
     formData.append("file", file);
 
     try {
-      const res = await fetch(`${API_URL}/upload`, {
+      const res = await authFetch(`/datasets/upload/${selectedProjectId}`, 
+        {
         method: "POST",
         body: formData,
       });
@@ -45,13 +56,23 @@ export default function DatasetUpload() {
     if (!data) return;
 
     try {
-      await fetch(`${API_URL}/${data.dataset_id}`, {
-        method: "DELETE",
-      });
+  const res = await authFetch(`/datasets/${data.dataset_id}`, 
+    {
+      method: "DELETE"
+    });
+
+      if (!res.ok) {
+        const result = await res.json();
+        throw new Error(result.detail || "Failed to delete dataset.");
+      }
+
       setData(null);
       setFile(null);
-    } catch {
-      setError("Failed to delete dataset.");
+
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to delete dataset."
+      );
     }
   };
 
@@ -64,6 +85,14 @@ export default function DatasetUpload() {
 
       {/* 2. SELECT FILE OPTION */}
       <div className="border p-4 rounded-lg space-y-4">
+        {!selectedProjectId && (
+          <button
+            onClick={onGoToProjects}
+            className="text-blue-600 underline"
+          >
+            Go to Projects and select a project
+          </button>
+        )}
         <div className="bg-gray-300 p-1 text-black rounded">
         <input
           type="file"
@@ -83,6 +112,7 @@ export default function DatasetUpload() {
 
         {error && <p className="text-red-600 text-sm">{error}</p>}
       </div>
+
 
       {/* 3. PREVIEW & 4. DELETE BUTTON */}
       {data && (

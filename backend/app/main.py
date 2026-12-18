@@ -1,9 +1,13 @@
-from fastapi import FastAPI, HTTPException
+import os
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.endpoints import datasets
-from pydantic import BaseModel, EmailStr
-from app.database import get_supabase_client
 
+from pydantic import BaseModel, EmailStr
+
+from app.core.database import get_supabase_client
+from app.api.endpoints import datasets
+from app.api.endpoints import projects
+from app.core.auth import get_current_user
 
 app = FastAPI(
     title="PRYSM API",
@@ -23,6 +27,12 @@ app.include_router(
     datasets.router,
     prefix="/api/v1/datasets",
     tags=["Datasets"]
+)
+
+app.include_router(
+    projects.router,
+    prefix="/api/v1/projects",
+    tags=["Projects"]
 )
 
 @app.get("/")
@@ -63,26 +73,22 @@ async def login(user: LoginRequest):
             )
 
         return {
-            "message": "Login successful!",
-            "user": {
-                "id": response.user.id,
-                "email": response.user.email
-            }
+            "access_token": response.session.access_token,
+            "token_type": "bearer",
+            "user_id": str(response.user.id),
+            "email": response.user.email,
         }
-
-    except HTTPException:
-        raise
-
-    except RuntimeError as error:
-        print("Configuration error:", error)
+    except Exception as e:
         raise HTTPException(
             status_code=500,
-            detail="Supabase is not configured correctly"
+            detail=f"Authentication failed: {str(e)}"
         )
 
-    except Exception as error:
-        print("Supabase authentication error:", error)
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid email or password"
-        )
+
+@app.get("/api/v1/me")
+def get_me(current_user: dict = Depends(get_current_user)):
+    """Test endpoint to verify JWT authentication."""
+    return {
+        "user_id": current_user["id"],
+        "email": current_user["email"],
+    }
