@@ -126,6 +126,12 @@ async def upload_file(project_id: str, file: UploadFile = File(...), current_use
     schema_json = detect_column_types(df)
     
     try:
+        for bucket_name in ("raw-datasets", "processed-datasets"):
+            try:
+                supabase.storage.get_bucket(bucket_name)
+            except Exception:
+                supabase.storage.create_bucket(bucket_name, options={"public": False})
+
         supabase.storage.from_("raw-datasets").upload(
             path=raw_path,
             file=content,
@@ -196,7 +202,6 @@ async def upload_file(project_id: str, file: UploadFile = File(...), current_use
     }
 
 @router.get("/")
-@router.get("/")
 def list_datasets(
     project_id: str | None = None,
     current_user: dict = Depends(get_current_user)
@@ -249,6 +254,54 @@ def list_datasets(
         )
 
     return query.execute().data
+
+@router.get("/{dataset_id}/data")
+def get_dataset_data(
+    dataset_id: str,
+    limit: int | None = None,
+    offset: int = 0,
+    current_user: dict = Depends(get_current_user),
+):
+    supabase = get_supabase_client()
+
+    dataset_res = supabase.table("datasets").select("*").eq("id", dataset_id).execute()
+    if not dataset_res.data:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    dataset = dataset_res.data[0]
+    proj_res = (
+        supabase.table("projects")
+        .select("id")
+        .eq("id", dataset["project_id"])
+        .eq("owner_id", current_user["id"])
+        .execute()
+    )
+    if not proj_res.data:
+        raise HTTPException(status_code=403, detail="Not authorized to access this dataset")
+
+    parquet_path = dataset.get("parquet_storage_path")
+    if not parquet_path:
+        raise HTTPException(status_code=404, detail="Processed dataset file not found")
+
+    try:
+        file_bytes = supabase.storage.from_("processed-datasets").download(parquet_path)
+        df = pd.read_parquet(BytesIO(file_bytes))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read dataset data: {str(e)}")
+
+    total_rows = len(df)
+    sliced = df.iloc[offset : offset + limit] if limit is not None else df.iloc[offset:]
+
+    return {
+        "dataset_id": dataset["id"],
+        "project_id": dataset["project_id"],
+        "name": dataset["name"],
+        "total_rows": total_rows,
+        "total_columns": len(df.columns),
+        "columns": [str(col) for col in df.columns],
+        "schema": dataset.get("schema_json") or detect_column_types(df),
+        "rows": json.loads(sliced.to_json(orient="records")),
+    }
 
 @router.delete("/{dataset_id}")
 def delete_dataset(dataset_id: str, current_user: dict = Depends(get_current_user)):

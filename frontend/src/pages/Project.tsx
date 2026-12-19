@@ -24,7 +24,7 @@ interface ProjectsProps {
   onUploadProject?: (projectId: string, notice?: string) => void;
 }
 
-export default function Projects({ onUploadProject}: ProjectsProps) {
+export default function Projects({ onUploadProject: _onUploadProject }: ProjectsProps) {
   const navigate = useNavigate();
 
   const [projects, setProjects] = useState<Project[]>([]);
@@ -159,12 +159,6 @@ export default function Projects({ onUploadProject}: ProjectsProps) {
     } finally {
       setDatasetsLoading(false);
     }
-  };
-
-  const handleOpenUpload = (projectId: string) => {
-    if (onUploadProject) {
-      onUploadProject(projectId);
-    } 
   };
 
   const handleDeleteDataset = async (dataset: Dataset) => {
@@ -439,6 +433,14 @@ export default function Projects({ onUploadProject}: ProjectsProps) {
 
                 <button
                   type="button"
+                  onClick={() => navigate(`/project/${project.id}`)}
+                  className="bg-indigo-600 text-white text-sm px-3 py-1.5 rounded hover:bg-indigo-700"
+                >
+                  Open
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => handleViewProject(project)}
                   className="bg-green-600 text-white text-sm px-3 py-1.5 rounded hover:bg-green-700"
                 >
@@ -459,14 +461,6 @@ export default function Projects({ onUploadProject}: ProjectsProps) {
               >
                 ✏️
               </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleOpenUpload(project.id)}
-                  className="bg-blue-600 text-white text-sm px-3 py-1.5 rounded hover:bg-blue-700"
-                >
-                  Upload Dataset
-                </button>
 
                 <button
                   type="button"

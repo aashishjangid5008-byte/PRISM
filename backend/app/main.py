@@ -7,6 +7,7 @@ from pydantic import BaseModel, EmailStr
 from app.core.database import get_supabase_client
 from app.api.endpoints import datasets
 from app.api.endpoints import projects
+from app.api.endpoints import charts
 from app.core.auth import get_current_user
 
 app = FastAPI(
@@ -33,6 +34,12 @@ app.include_router(
     projects.router,
     prefix="/api/v1/projects",
     tags=["Projects"]
+)
+
+app.include_router(
+    charts.router,
+    prefix="/api/v1/charts",
+    tags=["Charts"]
 )
 
 @app.get("/")

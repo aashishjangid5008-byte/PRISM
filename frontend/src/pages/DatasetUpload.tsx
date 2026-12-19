@@ -7,7 +7,7 @@ interface DatasetUploadProps {
   onGoToProjects: () => void;
 }
 
-export default function DatasetUpload({ selectedProjectId, notice, onGoToProjects }: DatasetUploadProps) {
+export default function DatasetUpload({ selectedProjectId, notice: _notice, onGoToProjects }: DatasetUploadProps) {
   const [file, setFile] = useState<File | null>(null);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
